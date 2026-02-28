@@ -50,22 +50,38 @@ class YtDlpExtractor(BaseExtractor):
 
     # ── extraction ────────────────────────────────────────────────────────────
 
-    async def _extract(self, url: str, platform: Platform) -> RawMedia:
-        # Run blocking yt-dlp in a thread pool to keep event loop free
+    async def extract(self, url: str, platform: Platform, *, download: bool = True) -> RawMedia:
+        """Override base to support download=False for metadata-only mode."""
+        if not self._circuit.is_available:
+            from harvest.extractors.base import CircuitOpenError
+            raise CircuitOpenError(self.id)
+        import time
+        t0 = time.perf_counter()
+        try:
+            result = await self._extract(url, platform, download=download)
+            await self._circuit.record_success()
+            self._log.info("extract.ok", url=url, elapsed=f"{time.perf_counter()-t0:.2f}s")
+            return result
+        except Exception as exc:
+            await self._circuit.record_failure(exc)
+            from harvest.extractors.base import ExtractionError
+            raise ExtractionError(self.id, url, exc) from exc
+
+    async def _extract(self, url: str, platform: Platform, *, download: bool = True) -> RawMedia:  # type: ignore[override]
         return await asyncio.get_event_loop().run_in_executor(
-            None, self._extract_sync, url, platform
+            None, self._extract_sync, url, platform, download
         )
 
-    def _extract_sync(self, url: str, platform: Platform) -> RawMedia:
+    def _extract_sync(self, url: str, platform: Platform, download: bool = True) -> RawMedia:
         # Step 1 — fetch metadata only (no download)
         meta = self._fetch_metadata(url)
 
         # Step 2 — determine media kind
         kind = self._infer_kind(meta)
 
-        # Step 3 — download audio if there's audio to transcribe
+        # Step 3 — download audio only if caller requests it
         media_path: Path | None = None
-        if kind in (MediaKind.VIDEO, MediaKind.AUDIO):
+        if download and kind in (MediaKind.VIDEO, MediaKind.AUDIO):
             media_path = self._download_audio(url)
 
         return RawMedia(
@@ -121,6 +137,7 @@ class YtDlpExtractor(BaseExtractor):
             "outtmpl": output_template,
             "quiet": True,
             "no_warnings": True,
+            "noprogress": True,
             "postprocessors": [
                 {
                     "key": "FFmpegExtractAudio",

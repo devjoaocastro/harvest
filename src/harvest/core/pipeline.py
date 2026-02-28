@@ -141,7 +141,8 @@ class Pipeline:
         result.status = ExtractionStatus.EXTRACTING
         try:
             assert self._chain is not None
-            media, extractor_id = await self._chain.extract(url)
+            # Only download media file if transcription will be needed
+            media, extractor_id = await self._chain.extract(url, download=transcribe)
             result.media = media
             result.extractor_used = extractor_id
         except AllExtractorsFailed as exc:

@@ -130,7 +130,7 @@ class Config(BaseSettings):
     output_dir: Path = Path(user_data_dir("harvest")) / "output"
     concurrency: int = 4
     """Max simultaneous URL extractions."""
-    log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
+    log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "WARNING"
     keep_media: bool = False
     """Keep downloaded audio/video files after processing."""
 

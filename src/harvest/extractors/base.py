@@ -241,7 +241,7 @@ class ExtractorChain:
     def __init__(self, registry: ExtractorRegistry) -> None:
         self._registry = registry
 
-    async def extract(self, url: str) -> tuple[RawMedia, str]:
+    async def extract(self, url: str, *, download: bool = True) -> tuple[RawMedia, str]:
         """Returns (media, extractor_id_used). Raises AllExtractorsFailed if none work."""
         platform = detect_platform(url)
         candidates = self._registry.available_for(platform)
@@ -252,7 +252,13 @@ class ExtractorChain:
         errors: list[tuple[str, Exception]] = []
         for extractor in candidates:
             try:
-                media = await extractor.extract(url, platform)
+                # Pass download kwarg only to extractors that support it (ytdlp)
+                import inspect
+                sig = inspect.signature(extractor.extract)
+                if "download" in sig.parameters:
+                    media = await extractor.extract(url, platform, download=download)
+                else:
+                    media = await extractor.extract(url, platform)
                 return media, extractor.id
             except (ExtractionError, CircuitOpenError) as exc:
                 errors.append((extractor.id, exc))
